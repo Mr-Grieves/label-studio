@@ -1,12 +1,13 @@
 # Label Studio Enterprise plugins for effsam
 
 Small JavaScript plugins for the labeling screen, used with the effsam backend's
-interactive clicks. Each file is self-contained.
+interactive clicks. Each file is self-contained. T-SAM's plugin is one file,
+`tsam/labeling-plugin.js`: `on-accept.js` and `on-reject.js`, plus the accepted masks in
+each prediction request.
 
 | File | What it does |
 |---|---|
 | `on-accept.js` | When a predicted mask is accepted: cuts out pixels other regions already cover, turns it into a polygon, and deletes the smart clicks so they don't prompt the next mask |
-| `accepted-context.js` | Adds the polygons already on the image to each prediction request, as T-SAM's accepted masks (Label Studio sends only the smart boxes) |
 | `on-reject.js` | When a predicted mask is rejected with its ✗, deletes the smart clicks (Label Studio's "reject all" already does) |
 | `prediction-alpha.js` | A slider for the opacity of the predicted (not yet accepted) mask |
 | `click-colours.js` | Colours foreground clicks green and background (alt-)clicks red |
@@ -27,8 +28,8 @@ with the clicked keypoint's label, so the config needs:
 - `<KeyPointLabels smart="true">` and `<BrushLabels>` with the same label values
   (`Effusion [SAM]`), so Label Studio can show the mask while you click. The brush
   labels sit in a hidden view: they're only there to display predictions.
-- a `<PolygonLabels>` label for each of them: its name without the tool suffix
-  (`Effusion [SAM]` -> `Effusion`).
+- a `<PolygonLabels>` label for each of them: the same name, tool suffixes ignored
+  (`Effusion [SAM]` -> `Effusion` or `Effusion [Polygon]`).
 
 ```xml
 <KeyPointLabels name="clicks" toName="image" smart="true">
@@ -72,4 +73,4 @@ yet run:
 - whether `annotation.createResult()` takes the polygon's points in percent, as
   saved results store them.
 - whether Label Studio's API client sends the prediction request through
-  `window.fetch` with a JSON string body, which `accepted-context.js` relies on.
+  `window.fetch` with a JSON string body, which `tsam/labeling-plugin.js` relies on.

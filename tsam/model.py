@@ -15,7 +15,7 @@ gunicorn worker.
 Online training (online.py, online-training.md): Label Studio's webhook on a submitted annotation
 calls fit(), which turns its polygons into a training record and queues it; predictions use the
 trainer's live decoder (with no `trainer_config`, the frozen model's), with the box's structure (structures.py) and the masks already accepted on
-the image, which the accepted-context.js plugin adds to the request. A new run first backfills: it feeds the project's
+the image, which the plugin (labeling-plugin.js) adds to the request. A new run first backfills: it feeds the project's
 latest annotations through fit() at startup, as if they had just been submitted.
 
 Preprocessing matches isonoai's training pipeline: grayscale, /255, bilinear resize to 256x256.
@@ -389,7 +389,7 @@ class NewModel(LabelStudioMLBase):
             return ModelResponse(predictions=[])
         label = box["value"]["rectanglelabels"][0]
 
-        # The masks already accepted on the image (the plugin accepted-context.js sends them): the new one may not
+        # The masks already accepted on the image (labeling-plugin.js sends them): the new one may not
         # overlap them, and the model takes them into account; each pixel the structure of its mask
         accepted = np.zeros((INPUT_SIZE, INPUT_SIZE), np.int32)
         for name, polygons in self.handler.polygons(context.get("accepted", []), blob_key, ts).items():

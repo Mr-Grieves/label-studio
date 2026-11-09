@@ -62,21 +62,28 @@
       { polygonlabels: [target.label] },
       target.control,
       image,
+      true, // skip the after-create step: it can select the polygon, and a selected polygon swallows the next box
+      // label's hotkey, so the smart tool isn't picked
     );
     annotation.deleteRegion(region);
   }
 
   /**
-   * The <PolygonLabels> tag and label value for a mask's label: its name without the tool suffix
-   * ("Effusion [SAM]" -> "Effusion"). Null if there's none.
+   * The <PolygonLabels> tag and label value for a mask's label: the one with the same name, tool suffixes
+   * ignored ("Effusion [SAM]" -> "Effusion" or "Effusion [Polygon]"). Null if there's none.
    */
   function polygonLabelFor(annotation, image, label) {
-    const name = label.replace(/\s*\[[^\]]*\]\s*$/, "");
+    const name = withoutSuffix(label);
     for (const tag of annotation.names.values()) {
       if (tag.type !== "polygonlabels" || (tag.toname && tag.toname !== image.name)) continue;
-      if (tag.findLabel?.(name)) return { control: tag, label: name };
+      const match = tag.tiedChildren?.find((l) => l.value && withoutSuffix(l.value) === name);
+      if (match) return { control: tag, label: match.value };
     }
     return null;
+  }
+
+  function withoutSuffix(label) {
+    return label.replace(/\s*\[[^\]]*\]\s*$/, "");
   }
 
   /** The other regions' pixels, as one 0/1 mask. Polygons and masks; other region types are ignored. */

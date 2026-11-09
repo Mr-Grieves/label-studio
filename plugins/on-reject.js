@@ -1,17 +1,3 @@
-/**
- * effsam: delete the smart clicks when a predicted mask is rejected.
- *
- * Label Studio's "reject all" deletes them itself (rejectAllSuggestions ->
- * deleteAllDynamicregions), but rejecting one mask with its ✗ (rejectSuggestion) only drops the
- * mask. The clicks would then also prompt the next mask: Label Studio sends the backend every
- * smart keypoint with the clicked one's label.
- *
- * There's no event for a rejection, so the pending predictions are polled: when they go from some
- * to none and none of them became a region (which accepting does), they were rejected.
- *
- * A new click whose prediction comes back empty also clears the pending predictions, so it looks
- * the same and deletes the clicks too. The backend always returns a mask, so that shouldn't happen.
- */
 (() => {
   const POLL_MS = 250;
 

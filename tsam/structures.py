@@ -70,6 +70,7 @@ SAM_STRUCTURES: dict[str, list[str]] = {
         "Median_Nerve",
         # Wrist
         "FDT",
+        "FCRT",
         "FPLT",
         "FCUT",
         "Flexor_Retinaculum",
