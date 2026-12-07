@@ -17,6 +17,8 @@ backends/effsam/.venv/
 backends/medsam2/.venv/
 # MedSAM2's source, cloned for an editable install (see backends/medsam2/Dockerfile)
 backends/medsam2/MedSAM2/
+# Debug charts of batch predictions (backends/medsam2/chart.py)
+backends/medsam2/debug/
 
 # MedSAM -> Keras conversion: downloaded PyTorch checkpoint and converted preset
 medsam_keras/checkpoints/

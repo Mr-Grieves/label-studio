@@ -1,107 +1,144 @@
-# medsam2: propagate a hand-labelled mask through a cine
+# medsam2: propagate hand labels through a video
 
-Label one frame of a cine by hand, and [MedSAM2](https://github.com/bowang-lab/MedSAM2) (SAM2.1-tiny
-fine-tuned on medical images, used out of the box) propagates it to every other frame. Corrective
-clicks on any frame steer it.
+You label some frames of a video by hand. [MedSAM2](https://github.com/bowang-lab/MedSAM2) then
+propagates the labels to the other frames. MedSAM2 is SAM2.1-tiny, fine-tuned on medical images,
+and the backend uses it without more training. Corrective clicks on any frame steer it.
 
 ## Project setup
 
-Label Studio's `<Video>` tag only does boxes, so a cine is a **list of frame images**, one per page:
-each task's `images` holds the frames' URLs. For example:
+A task holds one video file, for example an mp4 in S3. Label Studio Enterprise draws
+polygons on a video with `<VideoVectorLabels closable="true">`. A polygon region is one shape
+through time. It has a keyframe on each frame where you drew it, and Label Studio moves the shape in
+a straight line between keyframes. A keyframe with `enabled` off is the last frame of a stretch.
 
 ```xml
-<View>
-  <Image name="image" valueList="$images" zoom="true"/>
-
-  <!-- Hand labels: polygons (or a <BrushLabels>). The suffix says where the structure is visible;
-       see "Structures that come and go" -->
-  <PolygonLabels name="polygon-labels" toName="image">
-    <Label value="Effusion [First]"/>
-    <Label value="Effusion [Middle]"/>
-    <Label value="Effusion [Last]"/>
-  </PolygonLabels>
-
-  <!-- Clicks that run MedSAM2 -->
-  <KeyPointLabels name="clicks" toName="image" smart="true" smartOnly="true">
-    <Label value="Effusion [SAM]"/>
-  </KeyPointLabels>
-
-  <!-- Only there so Label Studio can show MedSAM2's masks -->
-  <View style="display:none">
-    <BrushLabels name="brush-labels" toName="image">
-      <Label value="Effusion [SAM]"/>
-    </BrushLabels>
-  </View>
-</View>
+<Video name="video" value="$video" frameRate="10"/>
+<VideoVectorLabels name="polygon-labels" toName="video" closable="true">
+  <Label value="Fluid"/>
+  <!-- Optional: where the structure is visible. See "Structures that come and go" -->
+  <Label value="Fluid [First]"/>
+  <Label value="Fluid [Last]"/>
+  <!-- Optional: a separate label for MedSAM2's regions -->
+  <Label value="Fluid [SAM]"/>
+</VideoVectorLabels>
 ```
 
-- The click labels and the hidden brush labels need **the same values**: masks get the click's label.
-- A click's label matches the hand labels with the same name, ignoring a bracketed suffix
-  (`Effusion [SAM]` uses the `Effusion [First]`, `[Middle]` and `[Last]` hand labels).
+The `frameRate` value must be the frame rate of the video file. If you leave it out, Label Studio
+uses 24. Label Studio numbers the frames from 1 with this value. If the value is wrong, the frame
+numbers do not match the frames of the video, and the backend logs a warning.
 
-## Labelling a cine
+Hand labels are the polygons that you drew: every keyframe of every region with the label. These
+regions are not hand labels:
 
-Use **auto-accept**, with the `plugins/replace-propagated.js` plugin in the project. Without
-auto-accept, Label Studio draws every pending mask of a frame list on whichever frame you're on
-(its pending predictions aren't filtered by frame), which is unreadable and slow for a cine.
+- a region with a `[SAM]` label
+- a region with more than `MAX_HAND_KEYFRAMES` (10) keyframes, because a tracked region has a
+  keyframe on every frame
+- a region with a different label
 
-1. On the center frame (or any frame), label the object by hand, as a polygon or mask.
-2. **Let the draft save** (Label Studio autosaves it a few seconds after a change), or submit. Label
-   Studio only sends the backend its smart regions, so the backend reads the hand labels from the
-   task's most recently updated draft or submitted annotation. Submit once you're happy with the
-   propagated masks.
-3. Turn on Auto-Annotation and auto-accept, and click with the smart keypoint tool:
-   - on the hand-labelled frame: propagates the hand label through the cine, from scratch;
-   - on another frame: a corrective click there (alt-click for background), then propagates again
-     with it and every correction since.
-   Clicking on an accepted mask selects it instead of placing a click: hold **Cmd** (Ctrl on
-   Windows/Linux) to click through it -- Cmd+click for foreground, **Cmd+Alt+click** for background
-   on a leak.
-4. Each run is accepted as a mask on every frame that isn't hand-labelled; the plugin deletes the
-   previous run's masks, so each frame keeps the newest.
+So you can keep MedSAM2's regions in the annotation without a `[SAM]` label. To fix a frame by hand,
+draw a new polygon on it as a new region.
 
-Auto-accept deletes the clicks after each run, so the backend remembers your corrections for each
-task and label (its log lists them). They're dropped when you click a hand-labelled frame, or when
-the saved or drafted hand labels change.
+Connect the backend once, on the project's Model page (Project → Settings → Model). You can use it
+in two ways. The Interactive preannotations setting of the connection selects the way:
 
-Every hand-labelled frame and every corrected frame is a prompt that MedSAM2 keeps in memory for
-all the others (a SAM2 "conditioning frame"), so any number of them work together in one continuous
-pass -- if the masks start to drift, hand-label (or correct) a frame where they do. Hand labels are
-the regions you drew (polygons, or masks on a visible brush label); the propagated masks, on the
-hidden brush label, never count, so accepting them doesn't turn them into prompts. To fix a frame
-by hand, draw a polygon on it.
+- For batch predictions, set Interactive preannotations off. Label Studio never sends batch requests
+  to an interactive connection.
+- For clicks, set Interactive preannotations on. The click tool uses only interactive connections.
 
-A click on a hand-labelled frame only starts propagation: the backend drops it, since in SAM2 clicks
-on a frame replace its mask prompt. To correct a hand-labelled frame, edit the label and save.
+### Batch: fill in every frame
 
-A background click on its own, far from the object, makes SAM2 drop the object on that frame:
-correct with a foreground click, or a background click on the leak itself.
+To propagate the hand labels of many tasks, select the tasks in the Data Manager. Then run
+Actions → Retrieve Predictions. For each task, the backend reads the most recent submitted
+annotation or draft. It returns one region for each label and stretch, with a polygon keyframe on
+each frame where MedSAM2 finds the structure. On a hand-labelled frame, the keyframe is your polygon.
 
-## Structures that come and go
+One prediction takes about 35 seconds for a 300-frame video on an Apple M-series Mac. This time
+includes the download, the decoding and the propagation. Label Studio waits only 100 seconds for an
+answer, so the backend answers at once and makes the predictions in the background. After each task,
+it saves the prediction in Label Studio through the API. To see the new predictions,
+refresh the Data Manager. The backend log shows the progress and any task that failed.
 
-In a sweep, a structure can enter and leave the view. The hand labels' suffixes say where it's
-visible:
+The backend also removes the frames where MedSAM2 does not trust its masks. MedSAM2 gives an
+object score on each frame: its logit for "the object is on this frame". From each hand-labelled
+frame, the backend keeps the frames in both directions until a frame scores below `MIN_LOGIT` (5):
 
-- `[First]`: hand-label the **first frame it's visible on**, when it appears partway through;
-- `[Last]`: the **last frame it's visible on**, when it disappears partway through;
-- `[Middle]` (or any other suffix): any other hand label -- optional, to steer it.
+- Going forward, the frame before the low frame is the last frame with a polygon, as with a `[Last]`.
+- Going backward, the frame after the low frame is the first frame with a polygon, as with a `[First]`.
 
-| Hand labels | Masks on |
+Frames that no hand label reaches this way get no polygon, even frames with a high score.
+
+For each task, the backend also writes a chart to `backends/medsam2/debug/<task id>.png`, and
+replaces it on each run. The chart shows MedSAM2's predicted IoU and object score on each frame. Orange points mark the frames without a polygon. Git ignores the folder.
+
+Label Studio skips a task that already has a prediction from the same model version. While a batch
+runs, the tasks that are not done yet have no prediction. If you start a second batch with those
+tasks, they get two predictions.
+
+### Interactive: click, preview and track
+
+Label Studio Enterprise has its own ML tool for videos. When a connected backend supports
+`VideoVectorLabels`, Label Studio shows the tool.
+
+1. Turn on Auto-Annotation, and select a label.
+2. Click on the structure on the current frame. Alt-click marks background.
+3. Examine the preview mask that Label Studio shows for that frame.
+4. Click Track Forward, Track Backward or Track Both.
+
+On a new task, the first click can take 30 seconds. In that time, the backend loads the video and
+propagates the hand labels. The next clicks take about one second. When you track, the backend
+propagates, and Label Studio puts each mask into one new region as a keyframe.
+
+If the task has hand labels near your clicks, the clicks are corrections:
+
+- The preview is the propagated mask of that frame, refined by the clicks.
+- Track propagates the hand labels and every correction that you tracked before. It covers the
+  stretch that contains the frame.
+- Each Track makes a new region, so delete the region from the previous run.
+
+When the hand labels change, or when you click on a hand-labelled frame, the backend forgets the
+corrections.
+
+If the task has no hand labels, or your clicks are far from them, the tool segments from the clicks
+only. Track then follows the structure from that frame. It stops after `LOST_FRAMES` (3) frames
+without the structure.
+
+Label Studio does not send the selected label to the backend. The backend uses the label whose
+nearest hand label is within `LABEL_MATCH_MARGIN` (15% of the video size) of the positive clicks. If
+the control has only one label, the backend always uses that label.
+
+### Structures that come and go
+
+In a sweep, a structure can come into view and go out of view. The suffix of a hand label tells
+where the structure is visible:
+
+- `[First]` marks the first frame that shows the structure. Use it for a structure that comes into
+  view partway through.
+- `[Last]` marks the last frame that shows the structure. Use it for a structure that goes out of
+  view partway through.
+- `[Middle]`, no suffix, or any other suffix marks any other hand label.
+
+| Hand labels | Polygons on |
 |---|---|
-| only `[Middle]` | the whole cine |
+| only `[Middle]` | the whole video |
 | `[First]` ... `[Last]` | that range |
 | `[Last]` ... `[First]` (a gap) | the start to `[Last]`, then `[First]` to the end |
 | `[First]` ... `[Middle]` | `[First]` to the end |
 
-Each stretch is propagated on its own, over exactly its frames, from the hand labels in it, so the
-boundary frames are always prompts. Frames outside every stretch get no mask and aren't tracked, and
-clicks there are ignored. If the labels don't fit -- a second `[First]` before any `[Last]`, or a
-`[Middle]` after a `[Last]` with no `[First]` -- the backend makes a guess and logs a warning. The log
-lists the stretches and each hand label's role on every run.
+The backend propagates each stretch separately, over its frames only, from the hand labels in it.
+Thus the frames at the ends of a stretch are always prompts. Frames outside all stretches get no
+polygon.
+
+MedSAM2 seldom loses a structure by itself. Far from the hand labels, it can keep a mask on frames
+that do not show the structure. If the structure is visible on only part of the video, mark that
+part with `[First]` and `[Last]`.
+
+Some labels do not fit these rules, for example a second `[First]` before a `[Last]`. Another
+example is a `[Middle]` after a `[Last]`, without a `[First]` between them. For such labels, the
+backend makes a guess and logs a warning. On each run, the log lists the stretches.
 
 ## Running it
 
-Locally (Apple Silicon runs it on the GPU via MPS): create the venv once,
+On a Mac with Apple silicon, the backend runs on the GPU through MPS. Create the venv once:
 
 ```bash
 cd backends/medsam2
@@ -116,14 +153,20 @@ curl -L https://codeload.github.com/bowang-lab/MedSAM2/tar.gz/332f30d420f1d1b08e
 SAM2_BUILD_CUDA=0 .venv/bin/pip install --no-build-isolation -e ./MedSAM2
 ```
 
-then start **MedSAM2 backend (debug)** in VS Code (port 9095). In Docker on the GPU server:
-`docker compose up -d medsam2-backend` (port 9094).
+Then start MedSAM2 backend (debug) in VS Code, on port 9095. On the GPU server, run
+`docker compose up -d medsam2-backend`, which uses port 9094.
 
-The checkpoint is downloaded from Hugging Face on the first request. Settings (environment):
+On the first request, the backend downloads the checkpoint from Hugging Face. These environment
+variables change its behavior:
 
-| Variable | Default | |
+| Variable | Default | Effect |
 |---|---|---|
-| `MEDSAM2_CHECKPOINT` | `MedSAM2_US_Heart.pt` | from `wanglab/MedSAM2`; `MedSAM2_latest.pt` is the general model |
+| `MEDSAM2_CHECKPOINT` | `MedSAM2_US_Heart.pt` | The checkpoint from `wanglab/MedSAM2`, fine-tuned on echocardiography. `MedSAM2_latest.pt` is the general model. |
 | `DEVICE` | CUDA, else MPS, else CPU | |
-| `KEEP_LARGEST` | `true` | keep each frame's largest piece |
-| `STATE_CACHE_SIZE` | `2` | cines kept loaded on the device |
+| `KEEP_LARGEST` | `true` | Keep only the largest piece of each mask. |
+| `STATE_CACHE_SIZE` | `2` | The number of videos that stay loaded on the device. |
+| `MAX_HAND_KEYFRAMES` | `10` | Video: a region with more keyframes is MedSAM2's, not a hand label. |
+| `POLYGON_TOLERANCE` | `1.5` | Video: the distance in pixels between a predicted polygon and its mask. A larger value gives fewer vertices. |
+| `MIN_LOGIT` | `5` | Batch: from each hand label, the polygons stop before the first frame with a lower object score. See [Batch: fill in every frame](#batch-fill-in-every-frame). A very low value, such as `-100`, turns this off. |
+| `LOST_FRAMES` | `3` | Video without hand labels: tracking stops after this number of empty frames. |
+| `LABEL_MATCH_MARGIN` | `0.15` | Video: clicks this near a hand label use its label. The value is a fraction of the video size. |

@@ -2,3 +2,4 @@
 # torch already installed.
 huggingface_hub
 opencv-python-headless<4.13  # label-studio-sdk caps it
+matplotlib  # the debug charts of batch predictions (chart.py)
