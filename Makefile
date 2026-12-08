@@ -56,8 +56,7 @@ docker-build: ## Build the Docker image (needs $PRIVATE_REPO_GH_TOKEN, as for is
 
 # The image's gunicorn reads basic auth from BASIC_AUTH_*; passed by name from your ML_SERVER_BASIC_AUTH_*
 # (what `make run` uses), so the values never appear on the command line.
-# --init: a minimal init as PID 1. xvfb-run (tsam/start.sh) hangs as PID 1, waiting for a signal from
-# Xvfb that it never gets.
+# --init: a minimal init as PID 1, which passes Ctrl-C and `docker stop` on to gunicorn.
 docker-run: .env ## Run the Docker image on PORT, with the online-training config CONFIG
 	BASIC_AUTH_USER="$$ML_SERVER_BASIC_AUTH_USER" BASIC_AUTH_PASS="$$ML_SERVER_BASIC_AUTH_PASS" \
 		docker run --init --rm $(if $(GPUS),--gpus $(GPUS)) -p $(PORT):9090 --env-file .env -e CONFIG=$(CONFIG) -v $(DATA_DIR):/data:ro \

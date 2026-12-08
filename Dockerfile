@@ -8,8 +8,8 @@ WORKDIR /app
 
 # - python3.12 + venv
 # - git: label-studio-ml and the private-repo Poetry plugin come from GitHub
-# - pyconvert's shared libraries (GL, fonts, D-Bus, X11, ICU, GLib), and xvfb:
-#   it needs a display, so the app runs under xvfb-run (see tsam/start.sh). Same set
+# - pyconvert's shared libraries (GL, fonts, D-Bus, X11, ICU, GLib), and xvfb (now
+#   unused: QT_QPA_PLATFORM=offscreen below runs pyconvert without a display). Same set
 #   as isonoai's image.
 RUN --mount=type=cache,target="/var/cache/apt",sharing=locked \
     --mount=type=cache,target="/var/lib/apt/lists",sharing=locked \
