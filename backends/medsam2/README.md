@@ -31,8 +31,9 @@ Hand labels are the polygons that you drew: every keyframe of every region with 
 regions are not hand labels:
 
 - a region with a `[SAM]` label
-- a region with more than `MAX_HAND_KEYFRAMES` (10) keyframes, because a tracked region has a
-  keyframe on every frame
+- a tracked region: a region where a keyframe stays shown up to a keyframe on the next frame. A
+  tracked region has a keyframe on every frame. A drawn region has keyframes only on the frames
+  that you edited.
 - a region with a different label
 
 So you can keep MedSAM2's regions in the annotation without a `[SAM]` label. To fix a frame by hand,
@@ -49,8 +50,13 @@ in two ways. The Interactive preannotations setting of the connection selects th
 
 To propagate the hand labels of many tasks, select the tasks in the Data Manager. Then run
 Actions → Retrieve Predictions. For each task, the backend reads the most recent submitted
-annotation or draft. It returns one region for each label and stretch, with a polygon keyframe on
-each frame where MedSAM2 finds the structure. On a hand-labelled frame, the keyframe is your polygon.
+annotation or draft. It returns one region for each label, with a polygon keyframe on each complete
+frame (see below). On a hand-labelled frame, the keyframe is your polygon.
+
+MedSAM2 tracks all labels together, in one pass through the video. On each frame that you label,
+draw every structure that is visible. On a frame with hand labels, MedSAM2 takes a label without a
+polygon there as absent from that frame. In this SAM2 version, a frame with a hand label for one
+object is a conditioning frame for all objects, so a structure that you leave out is taught as absent.
 
 One prediction takes about 35 seconds for a 300-frame video on an Apple M-series Mac. This time
 includes the download, the decoding and the propagation. Label Studio waits only 100 seconds for an
@@ -58,17 +64,39 @@ answer, so the backend answers at once and makes the predictions in the backgrou
 it saves the prediction in Label Studio through the API. To see the new predictions,
 refresh the Data Manager. The backend log shows the progress and any task that failed.
 
-The backend also removes the frames where MedSAM2 does not trust its masks. MedSAM2 gives an
-object score on each frame: its logit for "the object is on this frame". From each hand-labelled
-frame, the backend keeps the frames in both directions until a frame scores below `MIN_LOGIT` (5):
+The backend gives polygons only to complete frames, so that a frame never shows some of the
+anatomy and misses the rest. MedSAM2 gives an object score on each frame for each label: its logit
+for "the object is on this frame". A label is found on a frame if its object score is at or above
+the label's threshold. The backend compares the labels found with the hand-labelled frames before and
+after the frame:
 
-- Going forward, the frame before the low frame is the last frame with a polygon, as with a `[Last]`.
-- Going backward, the frame after the low frame is the first frame with a polygon, as with a `[First]`.
+- A label on both hand-labelled frames must be found.
+- A label on only one of the two can be found or not. A structure can appear or go between the two.
+- A label on neither must not be found.
 
-Frames that no hand label reaches this way get no polygon, even frames with a high score.
+Before the first hand-labelled frame and after the last, only one hand-labelled frame is near. All of
+its labels must be found, and no others. A frame is complete when it follows these rules.
+
+From each hand-labelled frame, the backend keeps the frames in both directions up to the first frame
+that is not complete. Other frames get no polygon for any label. A frame without polygons is
+not labelled. Do not use it as a frame without anatomy.
+
+The backend sets each label's threshold again for each task. It takes the object scores of the
+frames that are 3 frames or less from a hand-labelled frame:
+
+- Present: frames near a hand-labelled frame with the label.
+- Absent: frames near a hand-labelled frame without the label.
+
+The threshold is the score that separates the present frames from the absent frames best. If no
+frame is near only hand-labelled frames without the label, the threshold is the 5th percentile of
+the present scores.
+
+Predicted labels do not overlap. Where the masks of two labels overlap on a frame, the pixels go to
+the label whose object score is furthest above its threshold. On hand-labelled frames, your polygons
+stay as you drew them.
 
 For each task, the backend also writes a chart to `backends/medsam2/debug/<task id>.png`, and
-replaces it on each run. The chart shows MedSAM2's predicted IoU and object score on each frame. Orange points mark the frames without a polygon. Git ignores the folder.
+replaces it on each run. The chart shows MedSAM2's predicted IoU and object score on each frame, and the label's threshold. Orange points mark the frames without a polygon. Git ignores the folder.
 
 Label Studio skips a task that already has a prediction from the same model version. While a batch
 runs, the tasks that are not done yet have no prediction. If you start a second batch with those
@@ -165,8 +193,6 @@ variables change its behavior:
 | `DEVICE` | CUDA, else MPS, else CPU | |
 | `KEEP_LARGEST` | `true` | Keep only the largest piece of each mask. |
 | `STATE_CACHE_SIZE` | `2` | The number of videos that stay loaded on the device. |
-| `MAX_HAND_KEYFRAMES` | `10` | Video: a region with more keyframes is MedSAM2's, not a hand label. |
-| `POLYGON_TOLERANCE` | `1.5` | Video: the distance in pixels between a predicted polygon and its mask. A larger value gives fewer vertices. |
-| `MIN_LOGIT` | `5` | Batch: from each hand label, the polygons stop before the first frame with a lower object score. See [Batch: fill in every frame](#batch-fill-in-every-frame). A very low value, such as `-100`, turns this off. |
+| `POLYGON_TOLERANCE` | `6` | Video: the largest distance in pixels between a predicted polygon and its mask. A larger value gives fewer vertices: on an 800-pixel video, 6 gives about 15 vertices and 1.5 gives about 70. |
 | `LOST_FRAMES` | `3` | Video without hand labels: tracking stops after this number of empty frames. |
 | `LABEL_MATCH_MARGIN` | `0.15` | Video: clicks this near a hand label use its label. The value is a fraction of the video size. |
