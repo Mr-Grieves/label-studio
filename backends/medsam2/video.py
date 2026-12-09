@@ -21,8 +21,8 @@ Two ways to run it:
 1. Batch: "Batch Predictions" in the Data Manager, with the connection not interactive. The predictions
    are made in the background and saved through Label Studio's API. The prediction has one region
    per label, with a polygon keyframe on every complete frame: one where the labels MedSAM2 finds
-   (each label above its own threshold, set per task) are exactly those of the nearest hand-labelled
-   frame (the hand-drawn polygon itself on hand-labelled frames).
+   (each label above its own threshold, set per task) agree with the hand-labelled frames around it.
+   The hand-labelled frames are left out: they are in the annotation, the one with the most of them.
    All labels are tracked together, in one pass. On a frame with hand labels, a label without one
    counts as absent, so draw every visible structure on every frame you label.
 
@@ -69,6 +69,7 @@ from core import (
     largest_component,
     role,
     saved_result,
+    saved_results,
     stretches,
 )
 
@@ -701,11 +702,14 @@ def batch_in_background(model, config: VideoConfig, handler: MedSam2Handler, tas
 def batch(config: VideoConfig, handler: MedSam2Handler, task: dict, path: str) -> list[dict]:
     """Every label's hand labels propagated through the video, as one prediction's regions (see the
     module docstring)."""
-    saved = saved_result(task["id"])
+    saved = sorted(saved_results(task["id"]), key=lambda s: s[0], reverse=True)
     with handler.lock:
         video = load_video(handler, task["id"], path)
         frames = Frames(video, config, task)
-        by_label = hand_labels(saved, config, frames, video)
+        # Of several annotations and drafts, the one with the most hand-labelled frames (on a tie,
+        # the most recently updated)
+        by_label = max((hand_labels(result or [], config, frames, video) for _, result in saved),
+                       key=lambda by: len({h.frame for labels in by.values() for h in labels}), default={})
         if not by_label:
             logger.info(f"Task {task['id']} has no hand-drawn polygons to propagate.")
             return []
@@ -733,7 +737,7 @@ def batch(config: VideoConfig, handler: MedSam2Handler, task: dict, path: str) -
         thresholds = {base: label_threshold(scores[base], drawn[base], drawn_frames) for base in bases}
 
         # No overlaps: where tracked masks overlap, the pixels go to the label whose object score is
-        # furthest above its threshold. Hand-labelled frames stay as drawn.
+        # furthest above its threshold.
         for f in set(range(video.n)) - drawn_frames:
             margin = lambda b: scores[b].get(f, -np.inf) - thresholds[b][0]
             taken = np.zeros((video.height, video.width), bool)
@@ -741,23 +745,17 @@ def batch(config: VideoConfig, handler: MedSam2Handler, task: dict, path: str) -
                 masks[b][f] = masks[b][f] & ~taken
                 taken |= masks[b][f]
 
-        shapes = {}  # {label: {frame: polygon}}: the hand polygon itself on hand-labelled frames
-        for obj, base in enumerate(bases):
+        shapes = {}  # {label: {frame: polygon}}
+        for base in bases:
             shapes[base] = {}
             for f, mask in masks[base].items():
-                drawn_here = [h for h in by_label[base] if h.frame == f]
-                if not (drawn_here or mask.any()):
-                    continue
-                if len(drawn_here) == 1:
-                    shapes[base][f] = [(v["x"], v["y"]) for v in drawn_here[0].vertices]
-                elif polygon := mask_to_polygon(clean(seeds[obj][f] if drawn_here else mask)):
+                if f not in drawn_frames and mask.any() and (polygon := mask_to_polygon(clean(mask))):
                     shapes[base][f] = polygon
 
         # A frame gets polygons only if it is complete. Of the labels MedSAM2 finds there (each at or
         # above its threshold), those on both hand-labelled frames around it (or on the only one, before
         # the first and after the last) must be there, those on one of the two may be, and no others.
-        # From each hand-labelled frame, the polygons go forwards and backwards up to the first
-        # incomplete frame.
+        # The hand-labelled frames are left out: they are in the annotation.
         def complete(f):
             around = [max((h for h in drawn_frames if h <= f), default=None),
                       min((h for h in drawn_frames if h >= f), default=None)]
@@ -766,15 +764,9 @@ def batch(config: VideoConfig, handler: MedSam2Handler, task: dict, path: str) -
             return required <= found(f) <= allowed
 
         def found(f):
-            return {b for b in bases if f in shapes[b] and (f in drawn[b] or scores[b].get(f, -np.inf) >= thresholds[b][0])}
+            return {b for b in bases if f in shapes[b] and scores[b].get(f, -np.inf) >= thresholds[b][0]}
 
-        kept = set()
-        for h in drawn_frames:
-            for step in (1, -1):
-                f = h
-                while 0 <= f < video.n and (f == h or complete(f)):
-                    kept.add(f)
-                    f += step
+        kept = {f for f in range(video.n) if f not in drawn_frames and complete(f)}
         ls = lambda indices: runs([frames.ls_frame(i) for i in sorted(indices)])
         logger.info(f"Task {task['id']}: polygons on Label Studio frames {ls(kept)} of 1-{frames.ls_frame(video.n - 1)}")
 
@@ -800,8 +792,8 @@ def label_threshold(scores: dict, drawn: set, drawn_frames: set) -> tuple[float,
     """A label's object score threshold for one task, and how it was set.
 
     The scores within NEAR_HAND frames of hand-labelled frames where the label is drawn (present) and
-    of those where it is left out (absent): the threshold that separates the two best. If the label is
-    no absent scores, the 5th percentile of the present scores.
+    of those where it is left out (absent): the score that separates the two best. If there are no
+    absent scores, the 5th percentile of the present scores.
     """
     groups = {True: [], False: []}
     for f, score in scores.items():

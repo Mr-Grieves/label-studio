@@ -232,7 +232,13 @@ class MedSam2Handler:
 
 
 def saved_result(task_id: int) -> list[dict]:
-    """The result of the task's most recently updated annotation or draft.
+    """The result of the task's most recently updated annotation or draft."""
+    saved = saved_results(task_id)
+    return (max(saved, key=lambda s: s[0])[1] or []) if saved else []
+
+
+def saved_results(task_id: int) -> list[tuple]:
+    """(updated at, result) for each of the task's annotations and drafts.
 
     Drafts count, so a cine can be propagated and corrected before the annotation is submitted.
     Label Studio autosaves the draft as you label; the backend can't tell who's clicking, so with
@@ -245,7 +251,4 @@ def saved_result(task_id: int) -> list[dict]:
     drafts = client._client_wrapper.httpx_client.request(f"api/tasks/{task_id}/drafts", method="GET")
     drafts.raise_for_status()
     saved += [(datetime.fromisoformat(d["updated_at"]), d.get("result")) for d in drafts.json()]
-    if not saved:
-        return []
-    _, latest = max(saved, key=lambda s: s[0])
-    return latest or []
+    return saved

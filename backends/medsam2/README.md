@@ -49,9 +49,11 @@ in two ways. The Interactive preannotations setting of the connection selects th
 ### Batch: fill in every frame
 
 To propagate the hand labels of many tasks, select the tasks in the Data Manager. Then run
-Actions → Retrieve Predictions. For each task, the backend reads the most recent submitted
-annotation or draft. It returns one region for each label, with a polygon keyframe on each complete
-frame (see below). On a hand-labelled frame, the keyframe is your polygon.
+Actions → Retrieve Predictions. For each task, the backend reads the submitted annotation or draft
+with the most hand-labelled frames. If two have the same number, it reads the most recently updated
+one. It returns one region for each label, with a polygon keyframe on each complete frame (see
+below). The prediction has no keyframes on the hand-labelled frames, because they are in the
+annotation. To get only the predicted frames, export the prediction.
 
 MedSAM2 tracks all labels together, in one pass through the video. On each frame that you label,
 draw every structure that is visible. On a frame with hand labels, MedSAM2 takes a label without a
@@ -77,8 +79,7 @@ after the frame:
 Before the first hand-labelled frame and after the last, only one hand-labelled frame is near. All of
 its labels must be found, and no others. A frame is complete when it follows these rules.
 
-From each hand-labelled frame, the backend keeps the frames in both directions up to the first frame
-that is not complete. Other frames get no polygon for any label. A frame without polygons is
+The backend keeps every complete frame. Other frames get no polygon for any label. A frame without polygons is
 not labelled. Do not use it as a frame without anatomy.
 
 The backend sets each label's threshold again for each task. It takes the object scores of the
@@ -92,8 +93,7 @@ frame is near only hand-labelled frames without the label, the threshold is the 
 the present scores.
 
 Predicted labels do not overlap. Where the masks of two labels overlap on a frame, the pixels go to
-the label whose object score is furthest above its threshold. On hand-labelled frames, your polygons
-stay as you drew them.
+the label whose object score is furthest above its threshold.
 
 For each task, the backend also writes a chart to `backends/medsam2/debug/<task id>.png`, and
 replaces it on each run. The chart shows MedSAM2's predicted IoU and object score on each frame, and the label's threshold. Orange points mark the frames without a polygon. Git ignores the folder.
